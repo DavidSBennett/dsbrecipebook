@@ -217,7 +217,7 @@
 
   var CATEGORY_RULES = [
     ['Frozen', /\bfrozen\b/],
-    ['Pantry', /\b(broth|stock|bouillon|peanut butter|almond butter|panko|breadcrumb|tomato paste|tomato sauce|canned|sun dried|sun-dried|coconut milk|evaporated|condensed|paste|sambal|hoisin|sriracha|fish sauce|oyster sauce|sesame seed|seed)\b/],
+    ['Pantry', /\b(broth|stock|bouillon|peanut butter|almond butter|panko|breadcrumb|tomato paste|tomato sauce|canned|sun dried|sun-dried|coconut milk|evaporated|condensed|paste|sambal|hoisin|sriracha|fish sauce|oyster sauce|sesame seed|seed|pepita)\b/],
     ['Spices & seasonings', /\b(dried|powder|flake|seasoning|spice|salt|peppercorn|black pepper|white pepper|cayenne|paprika|cumin|cinnamon|nutmeg|turmeric|coriander|garam masala|allspice|cardamom|vanilla|bay lea\w*|curry|clove spice)\b|^pepper$|salt and pepper|\bground (ginger|cinnamon|cumin|coriander|nutmeg|clove|mustard)\b/],
     ['Meat & seafood', /\b(chicken|beef|steak|pork|bacon|ham|sausage|turkey|lamb|veal|prosciutto|pancetta|salami|chorizo|salmon|shrimp|prawn|fish|cod|tilapia|tuna|halibut|scallop|crab|lobster|mussel|clam|anchov\w*|meatball|ground meat)\b/],
     ['Dairy & eggs', /\b(butter|milk|cream|cheese|parmesan|parmigiano|mozzarella|cheddar|ricotta|feta|yogurt|yoghurt|egg|half-and-half|buttermilk|ghee|mascarpone|gruyere|pecorino|provolone|creme fraiche)\b/],

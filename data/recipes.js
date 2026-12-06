@@ -1,10 +1,10 @@
 /*
  * Recipes published with the website.
- * Written by DSB Recipe Book on 2026-11-18.
+ * Written by DSB Recipe Book on 2026-12-06.
  * Updated automatically when a browser is connected to GitHub (Backup & sync).
  * You can also replace this file by hand: Backup & sync -> "Download recipes.js", then commit and push.
  */
-window.SEED_VERSION = "2026-11-18T11:04:36.499Z";
+window.SEED_VERSION = "2026-12-06T17:31:07.543Z";
 window.SEED_RECIPES = [
   {
     "id": "chicken-sausage-gemelli-bolognese",
@@ -285,5 +285,55 @@ window.SEED_RECIPES = [
     "image": "",
     "created": "2026-11-12T00:12:09.443Z",
     "updated": "2026-11-18T11:04:36.499Z"
+  },
+  {
+    "id": "sheet-pan-chicken-with-black-beans-and-squash",
+    "title": "Sheet Pan Chicken with Black Beans and Squash",
+    "description": "Chicken thighs, butternut squash, black beans and red onion roasted on one pan with chili powder and cumin.",
+    "servings": 4,
+    "yield": "",
+    "prepTime": "",
+    "cookTime": "",
+    "totalTime": "45 mins",
+    "calories": "",
+    "tags": [
+      "chicken",
+      "one-pan",
+      "dinner",
+      "healthy"
+    ],
+    "ingredients": [
+      "1 1/2 lbs. boneless, skinless chicken thighs",
+      "1 lb. cubed butternut squash",
+      "1 (15-oz.) can black beans, rinsed and drained",
+      "1/2 red onion, thinly sliced",
+      "1 Tbsp. olive oil",
+      "2 tsp. chili powder",
+      "1 tsp. ground cumin",
+      "Salt",
+      "Optional toppings:",
+      "Nonfat Greek yogurt",
+      "Cilantro, chopped",
+      "Pepitas",
+      "Red onion, thinly sliced (raw)",
+      "Lime, cut into wedges"
+    ],
+    "steps": [
+      "Heat the oven to 425 degrees. On a sheet pan, combine the chicken, squash, beans, red onion, oil, chili powder, cumin and 1 1/2 tsp. of Diamond Crystal kosher salt (or 3/4 tsp. of coarse kosher salt). Toss to coat, then remove the chicken from the sheet pan. Roast the squash, onion and beans for 15 minutes, then add the thighs and continue to roast until cooked through, another 10 to 15 minutes. You can broil for more browning if you like.",
+      "Serve with optional fresh toppings, such as nonfat Greek yogurt, chopped cilantro, pepitas, raw red onion slices and lime wedges."
+    ],
+    "notes": [
+      "Adapted by Hungry Poodle from Ali Slagle’s recipe in NYT Cooking.",
+      "Diamond Crystal kosher salt is less salty by volume than coarse kosher salt, which is why the coarse kind uses half as much.",
+      "Short on time? Buy pre-cubed butternut squash from the prepared vegetable section.",
+      "WW Points per serving: 2."
+    ],
+    "source": {
+      "url": "https://www.hungrypoodle.com/sheet-pan-chicken-with-black-beans-and-squash",
+      "name": "hungrypoodle.com"
+    },
+    "image": "",
+    "created": "2026-12-06T17:31:07.543Z",
+    "updated": "2026-12-06T17:31:07.543Z"
   }
 ];
