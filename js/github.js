@@ -56,8 +56,8 @@
 
   function repoName(cfg) { return cfg.owner + '/' + cfg.repo; }
   function repoUrl(cfg) { return '/repos/' + encodeURIComponent(cfg.owner) + '/' + encodeURIComponent(cfg.repo); }
-  function contentsUrl(cfg) {
-    return repoUrl(cfg) + '/contents/' + cfg.path.split('/').map(encodeURIComponent).join('/');
+  function contentsUrl(cfg, path) {
+    return repoUrl(cfg) + '/contents/' + (path || cfg.path).split('/').map(encodeURIComponent).join('/');
   }
 
   function httpError(cfg, status, data) {
@@ -99,9 +99,9 @@
   }
 
   /** The current data/recipes.js on GitHub: { sha, text }. */
-  function fetchFile(cfg) {
-    return api(cfg, 'GET', contentsUrl(cfg) + '?ref=' + encodeURIComponent(cfg.branch)).then(function (d) {
-      if (!d || d.type !== 'file') throw fail(cfg.path + ' isn’t a file in ' + repoName(cfg) + '.', 'notfound');
+  function fetchFile(cfg, path) {
+    return api(cfg, 'GET', contentsUrl(cfg, path) + '?ref=' + encodeURIComponent(cfg.branch)).then(function (d) {
+      if (!d || d.type !== 'file') throw fail((path || cfg.path) + ' isn’t a file in ' + repoName(cfg) + '.', 'notfound');
       if (d.content && d.encoding === 'base64') return { sha: d.sha, text: b64decode(d.content) };
       // Files over 1 MB come back without content; read them as a blob instead.
       return api(cfg, 'GET', repoUrl(cfg) + '/git/blobs/' + d.sha).then(function (b) { return { sha: d.sha, text: b64decode(b.content) }; });
@@ -169,7 +169,71 @@
    * Apply this browser's changes to the latest data/recipes.js on GitHub and commit it.
    * Resolves to { count, message, url, added, updated, removed }; count is 0 if there was nothing to publish.
    */
+  /**
+   * Publish everything waiting in this browser: recipes (data/recipes.js), then what's in stock
+   * (data/stock.js). Resolves to { count, message, url } for both together.
+   */
   function publish() {
+    return publishRecipes().then(function (a) {
+      return publishStock().then(function (b) {
+        var parts = [a, b].filter(function (x) { return x.count; });
+        return {
+          count: a.count + b.count,
+          message: parts.map(function (x) { return x.message; }).join('; '),
+          url: (parts[parts.length - 1] || {}).url || ''
+        };
+      });
+    });
+  }
+
+  /** Apply this browser's stock changes to the latest data/stock.js on GitHub (creating it if needed). */
+  function publishStock() {
+    var cfg = config(), path = 'data/stock.js';
+    if (!cfg.token || !root.Stock) return Promise.resolve({ count: 0 });
+    var pend = root.Stock.pendingChanges();
+    if (!pend.upserts.length && !pend.deletes.length) return Promise.resolve({ count: 0 });
+    var attempts = 0;
+
+    function run() {
+      attempts++;
+      return fetchFile(cfg, path).catch(function (e) {
+        if (e.code === 'notfound') return { sha: null, text: '' }; // not created yet
+        throw e;
+      }).then(function (file) {
+        var version = (file.text.match(/SEED_STOCK_VERSION\s*=\s*"([^"]*)"/) || [])[1] || '';
+        var m = file.text.match(/SEED_STOCK\s*=\s*(\[[\s\S]*\])\s*;?\s*$/), items = [];
+        if (m) { try { items = JSON.parse(m[1]); } catch (e) { throw fail('The stock file on GitHub couldn’t be read. It may have a typo from being edited by hand.', 'parse'); } }
+        var map = {};
+        items.forEach(function (raw) { var it = root.Stock.normalize(raw); if (it.key && it.name) map[it.key] = it; });
+        var added = [], usedUp = [];
+        pend.upserts.forEach(function (it) {
+          if (!map[it.key] || !root.Stock.same(map[it.key], it)) added.push(it.name);
+          map[it.key] = it;
+        });
+        pend.deletes.forEach(function (k) { if (map[k]) { usedUp.push(map[k].name); delete map[k]; } });
+        var list = Object.keys(map).map(function (k) { return map[k]; }).sort(function (a, b) { return a.name.localeCompare(b.name); });
+        if (!added.length && !usedUp.length) { root.Stock.markPublished(list, version); return { count: 0 }; }
+        var next = nextVersion(version);
+        var message = 'Stock: ' + [added.length ? 'add ' + added.join(', ') : '', usedUp.length ? 'used up ' + usedUp.join(', ') : '']
+          .filter(Boolean).join('; ');
+        if (message.length > 72) message = 'Update stock (' + (added.length + usedUp.length) + ' items)';
+        var body = { message: message, content: b64encode(root.Stock.exportFile(list, next)), branch: cfg.branch };
+        if (file.sha) body.sha = file.sha;
+        return api(cfg, 'PUT', contentsUrl(cfg, path), body).then(function (res) {
+          root.Stock.markPublished(list, next);
+          var last = { at: new Date().toISOString(), message: message, url: (res && res.commit && res.commit.html_url) || '' };
+          write(K_LAST, last);
+          return { count: added.length + usedUp.length, message: message, url: last.url };
+        });
+      }).catch(function (e) {
+        if (e.code === 'conflict' && attempts < 3) return run();
+        throw e;
+      });
+    }
+    return run();
+  }
+
+  function publishRecipes() {
     var cfg = config();
     if (!cfg.token) return Promise.reject(fail('This browser isn’t connected to GitHub.', 'auth'));
     var attempts = 0;

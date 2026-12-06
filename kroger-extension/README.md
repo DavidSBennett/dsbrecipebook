@@ -1,4 +1,4 @@
-# DSB Recipe Book → Kroger (Chrome extension)
+# Bennett-McMyne Recipe Book → Kroger (Chrome extension)
 
 Build your grocery list on [recipes.davidsbennett.com](https://recipes.davidsbennett.com/#/grocery), send it to this
 extension, then add everything to your kroger.com cart in one click.

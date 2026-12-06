@@ -191,14 +191,15 @@
   function exportSiteFile(list, version) {
     list = list || all();
     version = version || new Date().toISOString();
-    return '/*\n * Recipes published with the website.\n * Written by DSB Recipe Book on ' + version.slice(0, 10) + '.\n' +
+    return '/*\n * Recipes published with the website.\n * Written by Bennett-McMyne Recipe Book on ' + version.slice(0, 10) + '.\n' +
       ' * Updated automatically when a browser is connected to GitHub (Backup & sync).\n' +
       ' * You can also replace this file by hand: Backup & sync -> "Download recipes.js", then commit and push.\n */\n' +
       'window.SEED_VERSION = ' + JSON.stringify(version) + ';\n' +
       'window.SEED_RECIPES = ' + JSON.stringify(list, null, 2) + ';\n';
   }
   function exportBackup() {
-    return JSON.stringify({ app: 'dsb-recipe-book', version: 1, exported: new Date().toISOString(), recipes: all() }, null, 2);
+    return JSON.stringify({ app: 'dsb-recipe-book', version: 1, exported: new Date().toISOString(), recipes: all(),
+      stock: root.Stock ? root.Stock.all() : undefined }, null, 2);
   }
   function importBackup(text) {
     var data = JSON.parse(text);
@@ -215,6 +216,7 @@
     write(K_RECIPES, local);
     var ids = list.map(function (r) { return r.id; });
     write(K_DELETED, read(K_DELETED, []).filter(function (id) { return ids.indexOf(id) < 0; }));
+    if (data && Array.isArray(data.stock) && root.Stock) root.Stock.importList(data.stock);
     return count;
   }
   function resetLocal() {
@@ -224,7 +226,8 @@
 
   function getGrocery() {
     var g = read(K_GROCERY, null) || {};
-    return { picked: g.picked || {}, checked: g.checked || {}, extras: g.extras || [] };
+    // buy: items that are in stock but should be bought anyway (unchecked on the grocery list).
+    return { picked: g.picked || {}, checked: g.checked || {}, buy: g.buy || {}, extras: g.extras || [] };
   }
   function setGrocery(g) { write(K_GROCERY, g); }
 

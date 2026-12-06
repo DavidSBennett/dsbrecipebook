@@ -1,4 +1,4 @@
-# DSB Recipe Book
+# Bennett-McMyne Recipe Book
 
 A personal recipe website: clean, distraction-free recipes, search, and a grocery list builder.
 Plain HTML/CSS/JavaScript with no build step and no server. It runs on GitHub Pages, or you can just open `index.html`.
@@ -8,11 +8,17 @@ Live at **https://recipes.davidsbennett.com** (hosted on GreenGeeks; see Hosting
 ## What it does
 
 - **Recipes (home):** every recipe as a card. Search by name, ingredient, tag, or notes, and filter by tag.
-- **Recipe page:** clean ingredients and numbered steps. Tap to check things off, scale servings up or down,
-  use **Cook mode** (bigger text, keeps the screen awake), print, edit, or delete.
-- **Grocery list:** pick recipes (×½ to ×4), and the ingredients are combined (e.g. garlic from two recipes → "10 cloves")
-  and sorted by aisle. Check items off, add extras like paper towels, copy the list to your phone, or print it.
+- **Recipe page:** ingredients and steps in two panes that scroll separately (side by side on wide screens, stacked on
+  phones), so the ingredients stay in view while you work down the steps. Every recipe opens at **4 servings**; the
+  scaler changes it. Tap to check things off; finishing a step brings the next one up. **Cook mode** (bigger text, keeps
+  the screen awake) brings both panes into view. Print, edit, or delete.
+- **Grocery list:** pick recipes (4 servings each to start), and the ingredients are combined (e.g. garlic from two recipes
+  → "10 cloves") and sorted by aisle. Anything **in stock** is checked off for you; uncheck it to buy more anyway. Check
+  items off, add extras like paper towels, copy the list to your phone, or print it.
   With the [Kroger extension](kroger-extension/README.md) installed, **Send to Kroger** puts the list in your kroger.com cart.
+- **In stock:** what you have at home, by aisle. Add several at once ("rice, olive oil, eggs"), mark things **Used up**,
+  and after shopping add everything you checked off on the grocery list in one click. Recipes mark ingredients you have.
+  Published to every device the same way as recipes (`data/stock.js`).
 - **Add recipe:** paste a whole recipe web page (Ctrl+A, Ctrl+C on the page, then Ctrl+V in the box), or drop a saved
   `.html` page. Ads, life stories, reviews, and "you'll also love" links are stripped out. You review the result, then save.
   You can also write your own from scratch.
@@ -88,7 +94,9 @@ then open http://localhost:8173.
 - `js/parser.js`: cleans up a pasted recipe page (schema.org data → recipe-card plugins → page text)
 - `js/ingredients.js`: reads amounts and units, scales them, and builds the combined grocery list
 - `js/store.js`: saving, loading, export/import
+- `js/stock.js`: what's in stock at home (saved like recipes; published as `data/stock.js`)
 - `js/github.js`: automatic publishing to GitHub (commits `data/recipes.js` through the GitHub API)
 - `data/recipes.js`: the published recipes
+- `data/stock.js`: the published in-stock list
 - `kroger-extension/`: Chrome extension that adds the grocery list to your kroger.com cart (not deployed to the site;
   see its [README](kroger-extension/README.md))

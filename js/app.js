@@ -73,6 +73,20 @@
 
   function currentPage() { return location.hash.replace(/^#\/?/, '').split('/')[0] || 'home'; }
 
+  var Stock = window.Stock;
+  // Recipe and stock changes saved in this browser but not published yet.
+  function pendingTotal() { return Store.pendingCount() + (Stock ? Stock.pendingCount() : 0); }
+
+  // Stock edits come in bursts (adding several items); publish once they settle.
+  var stockPublishTimer = null;
+  function publishStockSoon(label) {
+    clearTimeout(stockPublishTimer);
+    stockPublishTimer = setTimeout(function () { autoPublish(label || '', true); }, 2500);
+  }
+
+  /** On the grocery list, is this item already covered: checked off, or in stock (unless marked "buy anyway")? */
+  function haveIt(g, key) { return !!g.checked[key] || (!!Stock && Stock.has(key) && !g.buy[key]); }
+
   // After publishing: update the "not published yet" bits on screen.
   function refreshPending() {
     if (currentPage() === 'backup') {
@@ -82,11 +96,11 @@
       return;
     }
     var n = $('#pending-notice');
-    if (n && !Store.pendingCount()) n.remove();
+    if (n && !pendingTotal()) n.remove();
   }
 
   function pendingNoticeHtml() {
-    var n = Store.pendingCount();
+    var n = pendingTotal();
     if (!n) return '';
     if (Sync && Sync.isConnected()) {
       return '<p class="notice" id="pending-notice">' + plural(n, 'change') + ' not published to your website yet. <a href="#/backup">See Backup &amp; sync</a>.</p>';
@@ -116,6 +130,11 @@
   }
 
   function safeUrl(u) { return /^https?:\/\//i.test(u || '') ? u : ''; }
+  function reduceMotion() { return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches; }
+
+  // Recipes open at, and are added to the grocery list for, this many servings.
+  var DEFAULT_SERVINGS = 4;
+  function defaultFactor(r) { return r && r.servings ? DEFAULT_SERVINGS / r.servings : 1; }
 
   function updateGroceryBadge() {
     var n = Object.keys(Store.getGrocery().picked).filter(function (id) { return Store.get(id); }).length;
@@ -128,7 +147,7 @@
   function toggleGrocery(id) {
     var g = Store.getGrocery();
     var on = !g.picked[id];
-    if (on) g.picked[id] = 1; else delete g.picked[id];
+    if (on) g.picked[id] = defaultFactor(Store.get(id)); else delete g.picked[id];
     Store.setGrocery(g);
     updateGroceryBadge();
     return on;
@@ -137,7 +156,7 @@
   function factsHtml(r) {
     var facts = [
       ['Prep', r.prepTime], ['Cook', r.cookTime], ['Total', r.totalTime],
-      ['Serves', r.servings ? Ing.formatQty(r.servings) : ''], ['Makes', r.yield],
+      ['Makes', r.yield],
       ['Calories', r.calories ? r.calories + ' per serving' : '']
     ].filter(function (f) { return f[1]; });
     if (!facts.length) return '';
@@ -163,10 +182,11 @@
     else if (page === 'recipe') title = renderRecipe(parts[1]);
     else if (page === 'add') title = renderAdd();
     else if (page === 'grocery') title = renderGrocery();
+    else if (page === 'stock') title = renderStock();
     else if (page === 'backup') title = renderBackup();
     else title = renderNotFound();
 
-    document.title = title ? title + ' · DSB Recipe Book' : 'DSB Recipe Book';
+    document.title = title ? title + ' · Bennett-McMyne Recipe Book' : 'Bennett-McMyne Recipe Book';
     $$('[data-nav]').forEach(function (a) {
       if (a.getAttribute('data-nav') === page) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
@@ -294,7 +314,7 @@
 
   function cardHtml(x, picked) {
     var r = x.recipe;
-    var meta = [r.totalTime || r.cookTime || r.prepTime, r.servings ? 'Serves ' + Ing.formatQty(r.servings) : '', plural(r.ingredients.filter(function (l) { return !Ing.isHeader(l); }).length, 'ingredient')]
+    var meta = [r.totalTime || r.cookTime || r.prepTime, r.servings ? 'Serves ' + DEFAULT_SERVINGS : '', plural(r.ingredients.filter(function (l) { return !Ing.isHeader(l); }).length, 'ingredient')]
       .filter(Boolean).map(esc).join('<span aria-hidden="true"> · </span>');
     var matches = x.matchedIngs.slice(0, 3).map(function (i) { return esc(r.ingredients[i]); });
     var on = !!picked[r.id];
@@ -316,8 +336,9 @@
     var r = Store.get(id);
     if (!r) return renderNotFound();
     var base = r.servings || null;
-    var servings = base || 1;
-    var factor = 1;
+    // Every recipe opens scaled to the household's usual 4 servings (recipes without a serving count stay as written).
+    var servings = base ? DEFAULT_SERVINGS : 1;
+    var factor = base ? DEFAULT_SERVINGS / base : 1;
     var picked = !!Store.getGrocery().picked[r.id];
     var src = safeUrl(r.source.url);
 
@@ -339,8 +360,9 @@
           '<p class="cook-hint" id="cook-hint" hidden></p>' +
         '</header>' +
         (safeUrl(r.image) ? '<img class="recipe-image" src="' + esc(r.image) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">' : '') +
-        '<div class="recipe-body">' +
-          '<section class="ingredients panel" aria-labelledby="ing-h">' +
+        // Two panes that scroll on their own: ingredients stay in view while you work down the steps.
+        '<div class="recipe-body" id="recipe-body">' +
+          '<section class="ingredients panel pane" id="ing-pane" aria-labelledby="ing-h" tabindex="0">' +
             '<div class="section-head"><h2 id="ing-h">Ingredients</h2>' +
               '<div class="scaler" role="group" aria-label="Adjust amounts">' +
                 '<button type="button" class="btn btn-icon" id="less" aria-label="Fewer servings">−</button>' +
@@ -348,21 +370,21 @@
                 '<button type="button" class="btn btn-icon" id="more" aria-label="More servings">+</button>' +
               '</div>' +
             '</div>' +
-            '<p class="hint">Tap an ingredient to check it off.</p>' +
+            '<p class="hint" id="ing-hint">Tap an ingredient to check it off.</p>' +
             '<ul class="check-list" id="ing-list"></ul>' +
           '</section>' +
-          '<section class="steps" aria-labelledby="steps-h">' +
+          '<section class="steps pane" id="steps-pane" aria-labelledby="steps-h" tabindex="0">' +
             '<h2 id="steps-h">Steps</h2>' +
-            '<p class="hint">Tap a step when it’s done.</p>' +
+            '<p class="hint">Tap a step when it’s done; the next one moves up.</p>' +
             stepsHtml(r.steps) +
+            (r.notes.length ? '<section class="notes panel" aria-labelledby="notes-h"><h2 id="notes-h">Notes</h2><ul>' +
+              r.notes.map(function (n) {
+                var m = n.match(/^([^:]{2,30}):\s+(.*)$/);
+                return '<li>' + (m ? '<strong>' + esc(m[1]) + ':</strong> ' + esc(m[2]) : esc(n)) + '</li>';
+              }).join('') + '</ul></section>' : '') +
+            (src ? '<p class="source">Adapted from <a href="' + esc(src) + '" target="_blank" rel="noopener noreferrer">' + esc(r.source.name || src) + '<span class="sr-only"> (opens in a new tab)</span></a></p>' : '') +
           '</section>' +
         '</div>' +
-        (r.notes.length ? '<section class="notes panel" aria-labelledby="notes-h"><h2 id="notes-h">Notes</h2><ul>' +
-          r.notes.map(function (n) {
-            var m = n.match(/^([^:]{2,30}):\s+(.*)$/);
-            return '<li>' + (m ? '<strong>' + esc(m[1]) + ':</strong> ' + esc(m[2]) : esc(n)) + '</li>';
-          }).join('') + '</ul></section>' : '') +
-        (src ? '<p class="source">Adapted from <a href="' + esc(src) + '" target="_blank" rel="noopener noreferrer">' + esc(r.source.name || src) + '<span class="sr-only"> (opens in a new tab)</span></a></p>' : '') +
       '</article>';
 
     function drawIngredients() {
@@ -370,12 +392,18 @@
       $('#ing-list').innerHTML = r.ingredients.map(function (line, i) {
         if (Ing.isHeader(line)) return '<li class="group">' + esc(line.replace(/:$/, '')) + '</li>';
         var p = Ing.scaleParts(line, factor);
+        var stocked = Stock && Stock.has(Ing.parse(line).shopKey);
         return '<li><label class="check"><input type="checkbox" data-i="' + i + '"' + (checked.indexOf(String(i)) >= 0 ? ' checked' : '') + '>' +
-          '<span>' + (p.amount ? '<strong class="amt">' + esc(p.amount) + '</strong> ' : '') + esc(p.rest) + '</span></label></li>';
+          '<span>' + (p.amount ? '<strong class="amt">' + esc(p.amount) + '</strong> ' : '') + esc(p.rest) +
+          (stocked ? ' <span class="stock-tag">In stock</span>' : '') + '</span></label></li>';
       }).join('');
       $('#serv-out').textContent = base
         ? 'Serves ' + Ing.formatQty(servings)
         : (factor === 1 ? 'Original amounts' : '×' + Ing.formatQty(factor));
+      // The steps keep the source's wording, so say when the amounts here differ from what it was written for.
+      $('#ing-hint').textContent = (base && Math.abs(factor - 1) > 1e-9
+        ? 'Amounts scaled from the original ' + plural(+Ing.formatQty(base), 'serving') + '; the steps use the original amounts. '
+        : '') + 'Tap an ingredient to check it off.';
       $('#less').disabled = base ? servings <= 1 : factor <= 0.5;
     }
     drawIngredients();
@@ -424,10 +452,23 @@
         requestWake().then(function (ok) {
           hint.hidden = false;
           hint.textContent = ok ? 'Cook mode is on: bigger text, and your screen will stay awake.' : 'Cook mode is on: bigger text. (This browser can’t keep the screen awake.)';
+          // Bring the two panes to the top once the message above them is in place.
+          $('#recipe-body').scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start' });
         });
       } else { releaseWake(); hint.hidden = true; }
     });
     document.addEventListener('visibilitychange', onVisible);
+
+    // Finishing a step brings the next one to the top of the steps pane.
+    var stepsPane = $('#steps-pane');
+    stepsPane.addEventListener('change', function (e) {
+      if (!e.target.classList.contains('step-check') || !e.target.checked) return;
+      var li = e.target.closest('li'), next = li && li.nextElementSibling;
+      while (next && next.querySelector('.step-check') && next.querySelector('.step-check').checked) next = next.nextElementSibling;
+      if (!next) return;
+      var top = next.getBoundingClientRect().top - stepsPane.getBoundingClientRect().top + stepsPane.scrollTop - 12;
+      stepsPane.scrollTo({ top: Math.max(0, top), behavior: reduceMotion() ? 'auto' : 'smooth' });
+    });
     cleanup = function () {
       releaseWake();
       document.body.classList.remove('cook-mode');
@@ -660,7 +701,8 @@
 
   // ------------------------------------------------------------ grocery list
 
-  var MULTIPLIERS = [0.5, 1, 1.5, 2, 3, 4];
+  var MULTIPLIERS = [0.5, 1, 1.5, 2, 3, 4];      // for recipes without a serving count
+  var SERVING_CHOICES = [1, 2, 3, 4, 5, 6, 8, 10, 12];
 
   function renderGrocery() {
     var recipes = Store.all();
@@ -706,10 +748,12 @@
       var html = cur.groups.map(function (grp) {
         return '<h3 class="aisle">' + esc(grp.category) + '</h3><ul class="check-list grocery-items">' + grp.items.map(function (it) {
           total++;
-          var ck = !!gg.checked[it.key];
+          var ck = haveIt(gg, it.key);
+          var stocked = Stock && Stock.has(it.key);
           if (ck) done++;
           return '<li><label class="check"><input type="checkbox" data-item="' + esc(it.key) + '"' + (ck ? ' checked' : '') + '>' +
             '<span>' + (it.amount ? '<strong class="amt">' + esc(it.amount) + '</strong> ' : '') + esc(it.name) +
+            (stocked ? ' <span class="stock-tag">' + (gg.buy[it.key] ? 'In stock, buying more' : 'In stock') + '</span>' : '') +
             '<span class="for">' + esc(it.recipes.join(' · ')) + '</span></span></label></li>';
         }).join('') + '</ul>';
       }).join('');
@@ -723,17 +767,21 @@
       }
       $('#g-out').innerHTML = html || '<p class="empty">Pick one or more recipes and your shopping list appears here, combined and sorted by aisle.</p>';
       $('#g-summary').textContent = total
-        ? plural(total, 'item') + ' from ' + plural(cur.entries.length, 'recipe') + (done ? ' · ' + done + ' in the cart' : '')
+        ? plural(total, 'item') + ' from ' + plural(cur.entries.length, 'recipe') + (done ? ' · ' + done + ' checked off' : '')
         : '';
       updateGroceryBadge();
     }
 
     function listAsText() {
       var cur = currentList(), lines = ['Grocery list', ''];
-      cur.entries.forEach(function (e) { lines.push('For: ' + e.recipe.title + (e.factor !== 1 ? ' (×' + Ing.formatQty(e.factor) + ')' : '')); });
+      cur.entries.forEach(function (e) {
+        lines.push('For: ' + e.recipe.title + (e.recipe.servings
+          ? ' (' + Ing.formatQty(e.factor * e.recipe.servings) + ' servings)'
+          : (e.factor !== 1 ? ' (×' + Ing.formatQty(e.factor) + ')' : '')));
+      });
       cur.groups.forEach(function (grp) {
         lines.push('', grp.category.toUpperCase());
-        grp.items.forEach(function (it) { lines.push((cur.g.checked[it.key] ? '[x] ' : '[ ] ') + (it.amount ? it.amount + ' ' : '') + it.name); });
+        grp.items.forEach(function (it) { lines.push((haveIt(cur.g, it.key) ? '[x] ' : '[ ] ') + (it.amount ? it.amount + ' ' : '') + it.name); });
       });
       if (cur.g.extras.length) {
         lines.push('', 'ALSO');
@@ -752,7 +800,12 @@
       } else if (t.hasAttribute('data-mult')) {
         gg.picked[t.getAttribute('data-mult')] = parseFloat(t.value) || 1;
       } else if (t.hasAttribute('data-item')) {
-        if (t.checked) gg.checked[t.getAttribute('data-item')] = true; else delete gg.checked[t.getAttribute('data-item')];
+        var key = t.getAttribute('data-item');
+        if (t.checked) { gg.checked[key] = true; delete gg.buy[key]; }
+        else {
+          delete gg.checked[key];
+          if (Stock && Stock.has(key)) gg.buy[key] = true; // in stock, but buy more anyway
+        }
       } else if (t.hasAttribute('data-extra')) {
         var x = gg.extras[+t.getAttribute('data-extra')];
         if (x) x.checked = t.checked;
@@ -787,7 +840,7 @@
     });
     $('#g-print').addEventListener('click', function () { window.print(); });
 
-    // "Send to Kroger": hands the items still to buy to the DSB Recipe Book Kroger extension
+    // "Send to Kroger": hands the items still to buy to the Bennett-McMyne Recipe Book Kroger extension
     // (kroger-extension/), which adds them to the kroger.com cart. The button only shows when
     // the extension is installed; it announces itself on the page.
     var krogerBtn = $('#g-kroger');
@@ -804,7 +857,7 @@
       var cur = currentList(), items = [];
       cur.groups.forEach(function (grp) {
         grp.items.forEach(function (it) {
-          if (cur.g.checked[it.key]) return; // already have it
+          if (haveIt(cur.g, it.key)) return; // already have it (checked off, or in stock)
           items.push({ key: it.key, name: it.name, amount: it.amount, category: grp.category, recipes: it.recipes, count: it.count, units: it.units });
         });
       });
@@ -820,13 +873,14 @@
     $('#g-uncheck').addEventListener('click', function () {
       var gg = Store.getGrocery();
       gg.checked = {};
+      gg.buy = {};
       gg.extras.forEach(function (x) { x.checked = false; });
       Store.setGrocery(gg);
       draw();
     });
     $('#g-clear').addEventListener('click', function () {
       if (!confirm('Clear the recipes, check marks, and extra items from your grocery list?')) return;
-      Store.setGrocery({ picked: {}, checked: {}, extras: [] });
+      Store.setGrocery({ picked: {}, checked: {}, buy: {}, extras: [] });
       renderGrocery();
       toast('Grocery list cleared.');
     });
@@ -843,17 +897,129 @@
 
   function pickRow(r, g) {
     var on = g.picked[r.id] != null;
-    var mult = on ? g.picked[r.id] : 1;
+    var mult = on ? g.picked[r.id] : defaultFactor(r);
     var id = esc(r.id);
+    // With a serving count, choose servings (stored as a factor of the recipe as written); otherwise ×½…×4.
+    var options = r.servings
+      ? SERVING_CHOICES.map(function (n) { return { value: n / r.servings, label: n + (n === 1 ? ' serving' : ' servings') }; })
+      : MULTIPLIERS.map(function (m) { return { value: m, label: '×' + Ing.formatQty(m) }; });
+    if (!options.some(function (o) { return Math.abs(o.value - mult) < 1e-6; })) {
+      // An amount saved before this list existed: keep it selectable.
+      options.push({ value: mult, label: r.servings ? Ing.formatQty(mult * r.servings) + ' servings' : '×' + Ing.formatQty(mult) });
+      options.sort(function (a, b) { return a.value - b.value; });
+    }
     return '<li data-title="' + esc(r.title.toLowerCase()) + '">' +
       '<label class="check"><input type="checkbox" data-pick="' + id + '"' + (on ? ' checked' : '') + '><span>' + esc(r.title) + '</span></label>' +
       '<label class="sr-only" for="mult-' + id + '">How much of ' + esc(r.title) + '</label>' +
       '<select id="mult-' + id + '" data-mult="' + id + '"' + (on ? '' : ' disabled') + '>' +
-        MULTIPLIERS.map(function (m) {
-          var label = '×' + Ing.formatQty(m) + (r.servings ? ' (' + Ing.formatQty(r.servings * m) + (r.servings * m === 1 ? ' serving)' : ' servings)') : '');
-          return '<option value="' + m + '"' + (m === mult ? ' selected' : '') + '>' + esc(label) + '</option>';
+        options.map(function (o) {
+          return '<option value="' + o.value + '"' + (Math.abs(o.value - mult) < 1e-6 ? ' selected' : '') + '>' + esc(o.label) + '</option>';
         }).join('') +
       '</select></li>';
+  }
+
+  // ------------------------------------------------------------ in stock
+
+  var stockFilter = '';
+
+  function renderStock() {
+    main.innerHTML =
+      '<div class="page-head"><h1>In stock</h1></div>' +
+      '<p class="lede">What you have at home. Anything here is checked off your grocery list for you, and marked on recipes.</p>' +
+      '<section class="panel" aria-labelledby="stock-add-h">' +
+        '<h2 id="stock-add-h" class="sr-only">Add to stock</h2>' +
+        '<form id="stock-form" novalidate>' +
+          '<label for="stock-in" class="field-label">Add items</label>' +
+          '<p class="hint" id="stock-hint">Separate several with commas, like “rice, olive oil, eggs”.</p>' +
+          '<div class="search-row"><input id="stock-in" autocomplete="off" aria-describedby="stock-hint">' +
+          '<button type="submit" class="btn btn-primary">Add</button></div>' +
+        '</form>' +
+        '<div id="bought"></div>' +
+      '</section>' +
+      '<div class="stock-tools"><label for="stock-filter" class="sr-only">Find in stock</label>' +
+        '<input id="stock-filter" type="search" placeholder="Find an item…" autocomplete="off" value="' + esc(stockFilter) + '">' +
+        '<p class="result-count" id="stock-count" aria-live="polite"></p></div>' +
+      '<div id="stock-out"></div>';
+
+    // Items checked off on the grocery list ("got it") that aren't in stock yet: offer to add them after shopping.
+    function boughtItems() {
+      var g = Store.getGrocery(), out = [], seen = {};
+      var entries = Object.keys(g.picked).map(function (id) { return { recipe: Store.get(id), factor: g.picked[id] }; }).filter(function (e) { return e.recipe; });
+      Ing.buildGroceryList(entries).forEach(function (grp) {
+        grp.items.forEach(function (it) {
+          if (g.checked[it.key] && !Stock.has(it.key) && !seen[it.key]) { seen[it.key] = 1; out.push(it.name); }
+        });
+      });
+      g.extras.forEach(function (x) { if (x.checked && !Stock.has(Stock.keyOf(x.text))) out.push(x.text); });
+      return out;
+    }
+
+    function draw() {
+      var items = Stock.all();
+      var q = stockFilter.trim().toLowerCase();
+      var shown = q ? items.filter(function (it) { return it.name.toLowerCase().indexOf(q) >= 0 || it.category.toLowerCase().indexOf(q) >= 0; }) : items;
+      $('#stock-count').textContent = items.length
+        ? (q ? shown.length + ' of ' + plural(items.length, 'item') : plural(items.length, 'item') + ' in stock')
+        : '';
+      var html = '', last = null;
+      shown.forEach(function (it) {
+        if (it.category !== last) {
+          html += (last !== null ? '</ul>' : '') + '<h2 class="aisle">' + esc(it.category) + '</h2><ul class="stock-list">';
+          last = it.category;
+        }
+        html += '<li><span class="stock-name">' + esc(it.name) + (it.note ? ' <span class="muted">' + esc(it.note) + '</span>' : '') + '</span>' +
+          '<button type="button" class="btn btn-small btn-ghost" data-used="' + esc(it.key) + '">Used up<span class="sr-only">: ' + esc(it.name) + '</span></button></li>';
+      });
+      if (last !== null) html += '</ul>';
+      $('#stock-out').innerHTML = html || (items.length
+        ? '<p class="empty">Nothing matches “' + esc(stockFilter) + '”.</p>'
+        : '<p class="empty">Nothing in stock yet. Add what you have at home above, and it will be checked off your grocery list automatically.</p>');
+      $('.stock-tools').hidden = items.length < 8;
+
+      var bought = boughtItems();
+      $('#bought').innerHTML = bought.length
+        ? '<div class="notice bought"><p>You checked off ' + plural(bought.length, 'item') + ' on your grocery list: ' + esc(bought.join(', ')) + '.</p>' +
+          '<button type="button" class="btn btn-small" id="add-bought">Add ' + (bought.length === 1 ? 'it' : 'them') + ' to stock</button></div>'
+        : '';
+      var ab = $('#add-bought');
+      if (ab) ab.addEventListener('click', function () {
+        var added = Stock.add(bought.join(','));
+        draw();
+        toast('Added ' + plural(added.length, 'item') + ' to stock.');
+        $('#stock-in').focus();
+        publishStockSoon();
+      });
+    }
+
+    $('#stock-form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var inp = $('#stock-in');
+      var added = Stock.add(inp.value);
+      if (!added.length) { inp.focus(); return; }
+      inp.value = '';
+      draw();
+      toast(added.length === 1 ? 'Added “' + added[0].name + '”.' : 'Added ' + plural(added.length, 'item') + '.');
+      inp.focus();
+      publishStockSoon();
+    });
+    $('#stock-filter').addEventListener('input', function () { stockFilter = this.value; draw(); });
+    $('#stock-out').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-used]');
+      if (!b) return;
+      var key = b.getAttribute('data-used');
+      var item = Stock.all().filter(function (it) { return it.key === key; })[0];
+      // Keep keyboard focus nearby: the next item's button, or the add box.
+      var li = b.closest('li'), nextLi = li.nextElementSibling || li.previousElementSibling;
+      var nextKey = nextLi && nextLi.querySelector('[data-used]') && nextLi.querySelector('[data-used]').getAttribute('data-used');
+      Stock.remove(key);
+      draw();
+      var target = nextKey && $('[data-used="' + CSS.escape(nextKey) + '"]');
+      (target || $('#stock-in')).focus();
+      toast('Marked “' + (item ? item.name : key) + '” as used up.');
+      publishStockSoon();
+    });
+    draw();
+    return 'In stock';
   }
 
   // ------------------------------------------------------------ backup & sync
@@ -863,10 +1029,14 @@
     var pend = Store.unpublished();
     var changedTitles = pend.changed.map(function (id) { var r = Store.get(id); return r ? r.title : id; });
 
-    var hasPending = pend.changed.length || pend.deleted.length;
+    var stockPending = Stock ? Stock.pendingCount() : 0;
+    var hasPending = pend.changed.length || pend.deleted.length || stockPending;
+    var pendingParts = [];
+    if (changedTitles.length) pendingParts.push(esc(changedTitles.join(', ')));
+    if (pend.deleted.length) pendingParts.push(plural(pend.deleted.length, 'deleted recipe'));
+    if (stockPending) pendingParts.push(plural(stockPending, 'change') + ' to what’s in stock');
     var pendingHtml = hasPending
-      ? '<p>Not yet published: ' + (changedTitles.length ? esc(changedTitles.join(', ')) : '') +
-        (pend.deleted.length ? (changedTitles.length ? '; ' : '') + plural(pend.deleted.length, 'deleted recipe') : '') + '.</p>'
+      ? '<p>Not yet published: ' + pendingParts.join('; ') + '.</p>'
       : '<p>Everything in this browser is already published.</p>';
     var connected = Sync && Sync.isConnected();
     var cfg = Sync ? Sync.config() : { owner: '', repo: 'dsbrecipebook', branch: 'main' };
@@ -964,7 +1134,7 @@
         .then(function (c) {
           renderBackup();
           $('#sync-h').focus();
-          if (Store.pendingCount()) autoPublish('Connected to ' + Sync.repoName(c) + '.');
+          if (pendingTotal()) autoPublish('Connected to ' + Sync.repoName(c) + '.');
           else toast('Connected to ' + Sync.repoName(c) + '. New recipes will publish automatically.', 6000);
         }, function (ex) {
           btn.disabled = false;
@@ -1023,5 +1193,5 @@
   window.addEventListener('hashchange', route);
   route();
   // Publish anything left over from last time (e.g. saved while offline).
-  if (Sync && Sync.isConnected() && Store.pendingCount()) autoPublish('', true);
+  if (Sync && Sync.isConnected() && pendingTotal()) autoPublish('', true);
 })();

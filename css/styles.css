@@ -1,4 +1,4 @@
-/* DSB Recipe Book — calm, readable, accessible. */
+/* Bennett-McMyne Recipe Book — calm, readable, accessible. */
 
 :root {
   --bg: #faf7f2;
@@ -108,6 +108,11 @@ h1:focus, #main:focus { outline: none; }
 }
 .nav-list a:hover { background: var(--surface-2); color: var(--text); }
 .nav-list a[aria-current="page"] { background: var(--accent-soft); color: var(--accent); }
+/* Phones: keep all four links on one row (tap targets stay 44px tall). */
+@media (max-width: 480px) {
+  .nav-list { gap: 0; }
+  .nav-list a { padding: .4rem .45rem; font-size: .95rem; gap: .25rem; }
+}
 .badge { background: var(--accent); color: var(--on-accent); border-radius: 999px; font-size: .8rem; min-width: 1.5em; padding: 0 .45em; text-align: center; line-height: 1.5; }
 
 main { flex: 1; padding-top: 1.75rem; padding-bottom: 3rem; }
@@ -240,10 +245,33 @@ details.more[open] summary { margin-bottom: .5rem; }
 .cook-hint { margin: .75rem 0 0; color: var(--ok); font-weight: 600; }
 .recipe-image { width: 100%; max-height: 420px; object-fit: cover; border-radius: var(--radius); margin-bottom: 1.5rem; }
 
-.recipe-body { display: grid; gap: 1.25rem; align-items: start; }
-@media (min-width: 900px) {
-  .recipe-body { grid-template-columns: minmax(300px, 380px) 1fr; gap: 2rem; }
+/* Two panes that scroll on their own, so the ingredients stay in view while you work down the steps.
+   Scroll the page until they fill the screen (Cook mode does it for you), then scroll each one separately.
+   Phones: ingredients on top (about 40%), steps below. Wider screens: side by side. */
+.recipe-body { display: grid; gap: .75rem; align-items: start; scroll-snap-align: start; scroll-margin-top: .5rem; }
+/* Scrolling down to the panes settles them at the top of the screen, both fully in view. */
+html:has(.recipe-body) { scroll-snap-type: y proximity; }
+@media print { html:has(.recipe-body) { scroll-snap-type: none; } }
+.pane {
+  overflow-y: auto; position: relative; min-height: 0;
+  scrollbar-gutter: stable; scroll-padding-top: .75rem;
 }
+.pane:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.ingredients.pane { max-height: 40dvh; margin: 0; }
+.steps.pane {
+  max-height: calc(60dvh - 1.25rem);
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 1rem 1rem 1.25rem; box-shadow: var(--shadow);
+}
+.steps.pane .step { background: var(--bg); }
+.steps.pane .notes { box-shadow: none; background: var(--bg); }
+@media (min-width: 900px) {
+  .recipe-body { grid-template-columns: minmax(300px, 2fr) 3fr; gap: 1.5rem; }
+  .ingredients.pane, .steps.pane { max-height: calc(100dvh - 2rem); }
+  .steps.pane { padding: 1.5rem 1.75rem 1.75rem; }
+}
+/* A pane in its own scroll area ends with breathing room instead of hard against the edge. */
+.pane > :last-child { margin-bottom: 0; }
 .section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: .35rem; }
 .section-head h2 { margin: 0; }
 .scaler { display: inline-flex; align-items: center; gap: .3rem; }
@@ -286,6 +314,25 @@ details.more[open] summary { margin-bottom: .5rem; }
 .notes ul { margin: 0; padding-left: 1.2rem; }
 .notes li { margin-bottom: .5rem; }
 .source { margin-top: 1.5rem; color: var(--muted); font-size: 1rem; }
+
+/* "In stock" marker on recipe ingredients and grocery items */
+.stock-tag {
+  display: inline-block; font-size: .78rem; font-weight: 700; letter-spacing: .02em; text-decoration: none;
+  padding: .05rem .5rem; border-radius: 999px; background: var(--ok-soft); color: var(--ok); vertical-align: .1em;
+}
+.check input:checked + span .stock-tag { text-decoration: none; }
+
+/* ---------- in stock ---------- */
+.stock-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin: 1.25rem 0 .25rem; }
+.stock-tools[hidden] { display: none; }
+.stock-tools input { flex: 1 1 16rem; }
+.stock-tools .result-count { margin: 0; }
+.stock-list { list-style: none; margin: 0 0 .5rem; padding: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.stock-list li { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .35rem .5rem .35rem 1rem; border-bottom: 1px solid var(--border); }
+.stock-list li:last-child { border-bottom: 0; }
+.stock-name { font-size: 1.1rem; }
+.notice.bought { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin: 1rem 0 0; }
+.notice.bought p { margin: 0; flex: 1 1 18rem; }
 
 /* Cook mode: everything bigger */
 body.cook-mode .step-text { font-size: 1.5rem; }
@@ -341,6 +388,7 @@ body.cook-mode .recipe-head .lede, body.cook-mode .recipe-head .tags { display: 
   .toolbar, .extra-form, .pick, .page-head .btn, .card-actions, .notice { display: none !important; }
   .panel, .step { box-shadow: none; border: 0; padding: 0; }
   .recipe-body { grid-template-columns: 1fr 2fr !important; }
+  .pane { max-height: none !important; overflow: visible !important; border: 0 !important; padding: 0 !important; }
   .step { padding: .3rem 0; }
   .step-num { background: none; color: #000; border: 1.5px solid #000; }
   .grocery-layout { display: block; }
